@@ -1,6 +1,6 @@
 {
   "name": "@ghuri/oauth-provider",
-  "version": "0.1.0-alpha.0",
+  "version": "0.1.0-alpha.1",
   "description": "Ghuri OAuth provider: an OAuth 2.1 authorization server (django-oauth-toolkit style) with PKCE, refresh rotation, Client ID Metadata Documents and dynamic registration, for MCP servers and APIs on Workers and Node",
   "type": "module",
   "license": "MIT",
