@@ -8,6 +8,21 @@ import { providerSettings } from './settings'
 import { hashToken, parseScope, redirectUriProblem } from './validation'
 
 const GRANT_TYPES = ['authorization_code', 'refresh_token']
+
+/**
+ * The grant types a client asks for that this server supports, in its order: others are ignored (RFC 7591 lets a
+ * server replace requested values; a Client ID Metadata Document is shared by every server, so it may list grant
+ * types other servers use). Absent means the defaults. Returns an error message when the value is malformed or
+ * `authorization_code` isn't among them.
+ */
+function supportedGrantTypes(value: unknown): string[] | string {
+  if (value === undefined) return [...GRANT_TYPES]
+  if (!Array.isArray(value) || !value.every((g) => typeof g === 'string'))
+    return 'grant_types must be an array of strings.'
+  const kept = GRANT_TYPES.filter((g) => value.includes(g))
+  if (!kept.includes('authorization_code')) return 'grant_types must include authorization_code.'
+  return kept
+}
 const decoder = new TextDecoder()
 const AUTH_METHODS = ['none', 'client_secret_basic', 'client_secret_post']
 
@@ -123,9 +138,8 @@ export function validateMetadataDocument(doc: unknown, url: string): Record<stri
     throw bad(`token_endpoint_auth_method '${String(method)}' is not supported (use 'none').`)
   if ('client_secret' in d || 'client_secret_expires_at' in d)
     throw bad('it must not contain a client secret.')
-  const grantTypes = d.grant_types === undefined ? GRANT_TYPES : d.grant_types
-  if (!Array.isArray(grantTypes) || !grantTypes.every((g) => GRANT_TYPES.includes(g as string)))
-    throw bad('grant_types may only contain authorization_code and refresh_token.')
+  const grantTypes = supportedGrantTypes(d.grant_types)
+  if (typeof grantTypes === 'string') throw bad(grantTypes)
   if (d.response_types !== undefined) {
     const rt = d.response_types
     if (!Array.isArray(rt) || !rt.every((r) => r === 'code'))
@@ -137,7 +151,7 @@ export function validateMetadataDocument(doc: unknown, url: string): Record<stri
     clientType: 'public',
     tokenEndpointAuthMethod: 'none',
     redirectUris: (uris as string[]).join(' '),
-    grantTypes: (grantTypes as string[]).join(' '),
+    grantTypes: grantTypes.join(' '),
     scope: typeof d.scope === 'string' ? parseScope(d.scope).join(' ') : '',
     applicationType: d.application_type === 'native' ? 'native' : 'web',
     registrationType: 'metadata_document',
@@ -316,10 +330,8 @@ export async function registerClient(body: unknown): Promise<Record<string, unkn
     throw new OAuth2Error('invalid_redirect_uri', 'redirect_uris must be a non-empty array of strings.')
   const method = (d.token_endpoint_auth_method ?? 'client_secret_basic') as string
   if (!AUTH_METHODS.includes(method)) throw meta(`Unsupported token_endpoint_auth_method '${method}'.`)
-  const grantTypes = (d.grant_types ?? GRANT_TYPES) as unknown
-  if (!Array.isArray(grantTypes) || !grantTypes.length || !grantTypes.every((g) => GRANT_TYPES.includes(g)))
-    throw meta('grant_types may only contain authorization_code and refresh_token.')
-  if (!grantTypes.includes('authorization_code')) throw meta('grant_types must include authorization_code.')
+  const grantTypes = supportedGrantTypes(d.grant_types)
+  if (typeof grantTypes === 'string') throw meta(grantTypes)
   if (d.response_types !== undefined) {
     const rt = d.response_types
     if (!Array.isArray(rt) || !rt.every((r) => r === 'code'))
@@ -338,7 +350,7 @@ export async function registerClient(body: unknown): Promise<Record<string, unkn
     redirectUris: uris as string[],
     clientType: method === 'none' ? 'public' : 'confidential',
     tokenEndpointAuthMethod: method as CreateApplicationOptions['tokenEndpointAuthMethod'],
-    grantTypes: grantTypes as string[],
+    grantTypes,
     scope,
     applicationType,
     registrationType: 'dynamic',
