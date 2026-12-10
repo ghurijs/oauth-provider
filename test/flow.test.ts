@@ -173,6 +173,47 @@ for (const using of backends) {
         ).toBe(400)
       })
 
+      it('ignores grant types it does not support in a metadata document', async () => {
+        // A metadata document is shared by every server, so it may list grant types used elsewhere.
+        serveDocuments({
+          [CLAUDE]: {
+            ...claudeDoc,
+            grant_types: [
+              'client_credentials',
+              'authorization_code',
+              'urn:ietf:params:oauth:grant-type:device_code',
+              'refresh_token',
+            ],
+          },
+        })
+        await loggedIn(h)
+        const t = await obtainTokens(h, { clientId: CLAUDE, redirectUri: CLAUDE_CB, resource: MCP })
+        expect(t.refresh_token).toEqual(expect.any(String))
+        const app = await Application.objects.get({ clientId: CLAUDE })
+        expect(app.grantTypeList).toEqual(['authorization_code', 'refresh_token'])
+      })
+
+      it('refuses metadata documents without authorization_code', async () => {
+        await loggedIn(h)
+        for (const grant_types of [
+          [],
+          ['refresh_token'],
+          ['client_credentials'],
+          'authorization_code',
+          [1],
+        ]) {
+          serveDocuments({ [CLAUDE]: { ...claudeDoc, grant_types } })
+          const res = await h.client.get(
+            (await authorizeUrl({ clientId: CLAUDE, redirectUri: CLAUDE_CB })).url,
+          )
+          expect(res.status).toBe(400)
+          expect(await res.text()).toMatch(
+            /grant_types must (include authorization_code|be an array of strings)/,
+          )
+          expect(await Application.objects.filter({ clientId: CLAUDE }).count()).toBe(0)
+        }
+      })
+
       it('refuses documents asking for client secrets', async () => {
         serveDocuments({ [CLAUDE]: { ...claudeDoc, token_endpoint_auth_method: 'client_secret_basic' } })
         await loggedIn(h)
@@ -259,6 +300,39 @@ for (const using of backends) {
         expect(((await res.json()) as any).error).toBe('invalid_client_metadata')
         res = await post({ redirect_uris: ['https://a.example/cb'], scope: 'admin' })
         expect(((await res.json()) as any).error).toBe('invalid_scope')
+      })
+
+      it('ignores requested grant types it does not support', async () => {
+        const reg = await h.client.post('/oauth/register/', {
+          csrf: false,
+          json: {
+            redirect_uris: ['https://a.example/cb'],
+            token_endpoint_auth_method: 'none',
+            grant_types: ['authorization_code', 'client_credentials', 'refresh_token', 'implicit'],
+          },
+        })
+        expect(reg.status).toBe(201)
+        expect(((await reg.json()) as any).grant_types).toEqual(['authorization_code', 'refresh_token'])
+        const post = (grant_types: unknown) =>
+          h.client.post('/oauth/register/', {
+            csrf: false,
+            json: {
+              redirect_uris: ['https://a.example/cb'],
+              token_endpoint_auth_method: 'none',
+              grant_types,
+            },
+          })
+        for (const bad of [
+          [],
+          ['refresh_token'],
+          ['client_credentials', 'implicit'],
+          'authorization_code',
+          [null],
+        ]) {
+          const res = await post(bad)
+          expect(res.status).toBe(400)
+          expect(((await res.json()) as any).error).toBe('invalid_client_metadata')
+        }
       })
 
       it('rate limits registrations per IP', async () => {

@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- Client metadata: grant types the server doesn't support are now ignored instead of refused, in Client ID Metadata
+  Documents and in RFC 7591 registration (whose response lists the grant types kept). A metadata document is shared by
+  every server, so one that also lists, say, `client_credentials` no longer locks the client out. `authorization_code`
+  must still be among them: a metadata document without it (an empty list, or only `refresh_token`) is now refused,
+  as registration already did.
+
 ## 0.1.0-alpha.1
 
 - Hono 5: the `hono` peer and dev dependency is now `^5.0.0`, and `engines.node` is `>=22.12` (Hono 5 needs it). Apps
