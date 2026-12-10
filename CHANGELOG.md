@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.0-alpha.2
 
 - Client metadata: grant types the server doesn't support are now ignored instead of refused, in Client ID Metadata
   Documents and in RFC 7591 registration (whose response lists the grant types kept). A metadata document is shared by
